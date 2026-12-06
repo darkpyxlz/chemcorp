@@ -91,6 +91,10 @@ a { color: var(--accent); }
 .subline { font-size: 12.5px; color: var(--muted); min-height: 18px; font-variant-numeric: tabular-nums; }
 .help-btn { position: absolute; right: 16px; top: 16px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line2); background: var(--panel); box-shadow: var(--shadow); cursor: pointer; font-weight: 700; color: var(--accent); }
 .help-btn:hover { border-color: var(--accent); }
+.coin-slot { position: absolute; left: 16px; top: 16px; }
+@media (max-width: 760px) { .coin-slot { position: static; display: inline-block; margin-bottom: 4px; } }
+.coin-ico { vertical-align: -2px; }
+.upgbtn .u-next.c-bad { color: var(--bad); }
 
 .tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin: 8px auto 10px; padding: 5px; width: fit-content; max-width: calc(100% - 20px); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow); }
 .tabs button { position: relative; border: 0; background: transparent; padding: 7px 14px; cursor: pointer; border-radius: 999px; white-space: nowrap; color: var(--muted); font-weight: 550; transition: background 0.15s, color 0.15s; }

@@ -120,6 +120,8 @@ var CC = (globalThis.CC = globalThis.CC || {});
       goals: {},
       revealed: {},
       know: {},
+      boosts: { overclock: 0 }, // seconds of reactor overclock left (coin shop)
+      coinShop: { day: '', n: {} }, // coin-shop purchases today, for the daily limits
       lab: { slots: [], solvent: 'none', additive: 'none', atm: 'air', app: 'reflux', set: 22, T: 22, run: null, last: null, report: null },
       stats: { lifetimeEarned: 0, runEarned: 0, manualRuns: 0, autoBatches: 0, bought: 0, sold: 0, quizCorrect: 0, playTime: 0, prestiges: 0, contracts: 0, failed: 0 },
       time: Date.now(),
@@ -151,12 +153,27 @@ var CC = (globalThis.CC = globalThis.CC || {});
   G.lvl = (id) => S.up[id] || 0;
   G.scale = () => G.SCALES[G.lvl('scale')].n;
   G.manualSpeed = () => 1 + 0.15 * G.lvl('techs');
-  G.autoSpeed = () => (1 + 0.12 * G.lvl('maint')) * (G.flag('flow') ? 1.5 : 1) * (G.flag('ai') ? 1.5 : 1);
+  G.overclocked = () => !!(S.boosts && S.boosts.overclock > 0); // coin shop: reactors cycle twice as fast
+  G.autoSpeed = () => (1 + 0.12 * G.lvl('maint')) * (G.flag('flow') ? 1.5 : 1) * (G.flag('ai') ? 1.5 : 1) * (G.overclocked() ? 2 : 1);
   G.autoQuality = () => 0.75 + 0.02 * G.kh('proc') + (G.flag('process') ? 0.1 : 0) + (G.flag('ai') ? 0.1 : 0);
   G.sellMult = () => (1 + 0.06 * G.lvl('sales')) * (1 + 0.04 * G.kh('mkt'));
   G.rpMult = () => 1 + 0.1 * G.lvl('library');
   G.marketSize = () => MARKET_SIZE * G.scale() * (1 + 0.25 * G.lvl('marketing'));
   G.rpPerSec = () => 0;
+  // Money a second the plant makes at today's prices and normal speed (no overclock). Sizes the coin shop's grant.
+  G.plantRate = function () {
+    if (!G.flag('automation')) return 0;
+    const oc = G.overclocked() ? 2 : 1;
+    let v = 0;
+    for (const rid in S.reactors) {
+      const g = S.reactors[rid], r = CC.RECIPE[rid];
+      if (!r || !g.n || !g.on) continue;
+      const b = (g.n / (G.cycleTime(r) * oc)) * G.scale() * G.autoYield(r);
+      for (const p in r.products) v += b * r.products[p] * G.price(p);
+    }
+    return v;
+  };
+  G.grantValue = () => Math.max(300 + 0.02 * S.stats.lifetimeEarned, 1200 * G.plantRate());
 
   G.rec = (rid) => S.recipes[rid] || (S.recipes[rid] = { runs: 0, manual: 0, best: 0 });
   G.runs = (rid) => (S.recipes[rid] ? S.recipes[rid].runs : 0);
@@ -587,6 +604,7 @@ var CC = (globalThis.CC = globalThis.CC || {});
     }
     const rps = G.rpPerSec();
     if (rps) gainRp(rps * dt);
+    if (S.boosts.overclock > 0) S.boosts.overclock = Math.max(0, S.boosts.overclock - dt); // also runs down while away
     G.plantTick(dt);
     if (offline) return;
     if (CC.Lab) CC.Lab.tick(dt);
@@ -635,6 +653,11 @@ var CC = (globalThis.CC = globalThis.CC || {});
     if (L.report && L.report.rid && !CC.RECIPE[L.report.rid]) L.report = null;
     if (L.last) L.last.slots = (L.last.slots || []).filter((x) => item(x.id));
     S.patents = 0;
+    if (!S.boosts || typeof S.boosts !== 'object') S.boosts = {};
+    S.boosts.overclock = Math.min(14400, Math.max(0, +S.boosts.overclock || 0));
+    if (!S.coinShop || typeof S.coinShop !== 'object') S.coinShop = { day: '', n: {} };
+    if (typeof S.coinShop.day !== 'string') S.coinShop.day = '';
+    if (!S.coinShop.n || typeof S.coinShop.n !== 'object') S.coinShop.n = {};
   }
   G.sanitize = () => sanitize();
 

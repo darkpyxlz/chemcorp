@@ -13,12 +13,14 @@ var CC = (globalThis.CC = globalThis.CC || {});
   let dirty = true;
   let pointerDown = 0;
   let forceRender = false;
+  let coinBal = 0; // shared-wallet balance, kept current by Coins.on
   const sub = { mapSel: 'alcohol1', mapEdge: null, mapHide: {}, mapMine: false, mapZoom: 0.75, pz: 'name', pname: null, pbuild: null, pmech: null, proute: null, tech: null, course: null, lesson: 0, quiz: false, answers: {}, result: null, buyAmt: 1, nbOpen: {}, acTab: 'school', round: null, last: null, learnFilter: 'all' };
 
   const TABS = [
     ['lab', '🧪 Lab'], ['market', '🏪 Market'], ['upgrades', '🛠️ Upgrades'], ['plant', '🏭 Plant'],
     ['research', '🔬 Research'], ['academy', '🎓 Academy'], ['puzzles', '🧩 Puzzles'], ['map', '🚇 Map'], ['stats', '📊 Statistics'], ['options', '⚙️ Options'],
   ];
+  if (globalThis.Coins) TABS.push(['coins', '🪙 Coin shop']); // last, so the 1–9 and 0 hotkeys keep their tabs
 
   const name = (id) => CC.itemName(id);
   const stars = (n) => (n ? `<span class="stars" title="Mastery ${n}">${'★'.repeat(Math.min(n, 5))}${n > 5 ? '+' + (n - 5) : ''}</span>` : '');
@@ -35,6 +37,9 @@ var CC = (globalThis.CC = globalThis.CC || {});
       if (type === 'dirty') dirty = true;
       else if (type === 'toast') U.toast(data.msg, data.kind);
     });
+    const slot = $('#coin-slot');
+    if (globalThis.Coins && slot) slot.appendChild(Coins.chip({ style: 'background:var(--panel);box-shadow:var(--shadow),inset 0 0 0 1px rgba(242,182,50,.45);' }));
+    if (globalThis.Coins) { coinBal = Coins.balance(); Coins.on((b) => { coinBal = b; }); }
     document.addEventListener('click', onClick);
     document.addEventListener('change', onChange);
     document.addEventListener('input', onInput);
@@ -166,7 +171,7 @@ var CC = (globalThis.CC = globalThis.CC || {});
     importDo: () => doImport($('#import-text').value),
     importFile: () => $('#import-file').click(),
     reset: () => {
-      if (!confirm('Erase ALL progress and start over? This cannot be undone.')) return;
+      if (!confirm('Erase ALL progress and start over? This cannot be undone.' + (globalThis.Coins ? ' Your coins stay in the shared wallet, but what you bought with them is lost.' : ''))) return;
       if (S.settings.confirm && prompt('Type RESET to confirm.') !== 'RESET') return;
       G.reset(); S = G.state(); U.toast('Progress erased.');
     },
@@ -175,6 +180,7 @@ var CC = (globalThis.CC = globalThis.CC || {});
       const v = d.v === 'true' ? true : d.v === 'false' ? false : d.v;
       st[d.k] = d.k === 'autosave' ? +v : v;
     },
+    coinBuy: (d) => buyCoin(d.id),
     maxAll: () => { const n = G.maxAll(); U.toast(n ? `Built ${n} reactor${n > 1 ? 's' : ''}.` : 'Nothing affordable.', n ? 'good' : 'bad'); },
     rmax: (d) => G.buildMax(d.id),
     allOn: () => G.setAllReactors(true),
@@ -297,7 +303,7 @@ var CC = (globalThis.CC = globalThis.CC || {});
     const view = $('#view');
     const scroll = {};
     view.querySelectorAll('[data-keep-scroll]').forEach((el) => { scroll[el.dataset.keepScroll] = [el.scrollTop, el.scrollLeft]; });
-    const fn = { lab: renderLab, market: renderMarket, upgrades: renderUpgrades, plant: renderPlant, research: renderResearch, academy: renderAcademy, puzzles: renderPuzzles, map: renderMap, stats: renderStats, options: renderOptions }[tab];
+    const fn = { lab: renderLab, market: renderMarket, upgrades: renderUpgrades, plant: renderPlant, research: renderResearch, academy: renderAcademy, puzzles: renderPuzzles, map: renderMap, stats: renderStats, options: renderOptions, coins: renderCoins }[tab];
     try {
       view.innerHTML = fn();
     } catch (e) {
@@ -334,6 +340,9 @@ var CC = (globalThis.CC = globalThis.CC || {});
         case 'rp': el.textContent = CC.fmt(S.rp); break;
         case 'saved': el.textContent = G.lastSave ? CC.time((Date.now() - G.lastSave) / 1000) + ' ago' : 'not yet this session'; break;
         case 'rxa': { const g = S.reactors[id]; el.textContent = g ? g.n : 0; break; }
+        case 'coins': el.textContent = globalThis.Coins ? Coins.format(coinBal) : '0'; break;
+        case 'cst': { const it = COIN_ITEMS.find((x) => x.id === id); el.textContent = it && it.status ? it.status() : ''; break; }
+        case 'cwhy': { const it = COIN_ITEMS.find((x) => x.id === id); el.textContent = it ? it.block() : ''; break; }
       }
     });
     view.querySelectorAll('[data-cost],[data-rp],[data-inv]').forEach((el) => {
@@ -343,6 +352,10 @@ var CC = (globalThis.CC = globalThis.CC || {});
       if (el.dataset.rp && S.rp < +el.dataset.rp - 1e-9) ok = false;
       if (el.dataset.inv) { const [id, q] = el.dataset.inv.split('@'); if ((S.inv[id] || 0) < +q - 1e-9) ok = false; }
       el.disabled = !ok;
+    });
+    view.querySelectorAll('[data-coins]').forEach((el) => {
+      const it = COIN_ITEMS.find((x) => x.id === el.dataset.id);
+      el.disabled = !it || coinBal < it.price || !!it.block();
     });
   }
 
@@ -779,6 +792,71 @@ var CC = (globalThis.CC = globalThis.CC || {});
     }).join('');
     return `<section class="panel"><h3>🛠️ Lab upgrades</h3><div class="note center" style="margin-bottom:14px">Spend money to make your whole operation bigger and faster.</div><div class="upggrid">${cards}</div></section>
       <section class="panel"><h3>🧠 Know-how <span class="spacer"></span><small class="c-rp">${CC.fmt(S.rp)} RP</small></h3><div class="note center" style="margin-bottom:14px">Techniques you can only learn: these cost Research Points, which you earn exclusively from the Academy, Chem School and Puzzles.</div><div class="upggrid">${know}</div></section>`;
+  }
+
+  // ───────────────────────── COIN SHOP ─────────────────────────
+  // Coins are earned only by learning in Scibook and kept in the wallet that every darkpyxlz game shares
+  // (/wallet/coins.js). Nothing here sells Research Points, research, courses or Chem School progress.
+  const today = () => new Date().toDateString();
+  function usedToday(id) { const c = G.state().coinShop; if (c.day !== today()) { c.day = today(); c.n = {}; } return c.n[id] || 0; }
+  function countToday(id) { const c = G.state().coinShop; c.n[id] = usedToday(id) + 1; }
+  const reactors = () => Object.values(G.state().reactors).filter((g) => g.n > 0);
+  // A boost needs at least one reactor that is switched on and not blocked or starved.
+  const plantReady = () => (!G.flag('automation') ? 'Research Lab Automation to unlock the plant first.'
+    : !reactors().length ? 'Build a reactor in the Plant first.'
+    : !reactors().some((g) => g.on && ['running', 'limited', 'idle'].includes(g.status)) ? 'Your reactors are paused or stalled. Check the Plant tab.' : '');
+  const COIN_ITEMS = [
+    { id: 'rebound', icon: '📈', name: 'Market rebound', price: 30,
+      desc: () => 'Every product’s demand jumps back to 100%, so your next sales fetch full price.',
+      status: () => { const d = Object.values(G.state().demand); return d.length ? 'Lowest demand now ' + CC.pct(Math.min(...d)) : ''; },
+      block: () => (Object.values(G.state().demand).some((v) => v < 0.9) ? '' : 'Every market is already near full price.'),
+      apply: () => { G.state().demand = {}; U.toast('📈 Market rebound: every price is back to full.', 'good'); } },
+    { id: 'grant', icon: '💼', name: 'Venture grant', price: 120,
+      desc: () => 'Instant cash: 20 minutes of your plant’s output, and at least $300 plus 2% of your lifetime earnings. Two a day.',
+      status: () => 'Worth ' + CC.money(G.grantValue()) + (usedToday('grant') < 2 ? ' · ' + (2 - usedToday('grant')) + ' left today' : ''),
+      block: () => (usedToday('grant') >= 2 ? 'Two grants a day. Come back tomorrow.' : ''),
+      apply: () => { const cash = G.grantValue(); G.state().money += cash; countToday('grant'); U.toast('💼 Venture grant: +' + CC.money(cash) + '.', 'good'); } },
+    { id: 'overclock', icon: '⚡', name: 'Overclocked reactors', price: 150,
+      desc: () => 'Every automated reactor cycles twice as fast for 30 minutes, and uses reagents twice as fast. It keeps running while you are away. Stacks up to 4 hours.',
+      status: () => (G.overclocked() ? CC.time(G.state().boosts.overclock) + ' left' : ''),
+      block: () => plantReady() || (G.state().boosts.overclock > 3.5 * 3600 ? 'You already have 3½ hours or more banked.' : ''),
+      apply: () => { const b = G.state().boosts; b.overclock = Math.min(14400, b.overclock + 1800); U.toast('⚡ Reactors overclocked: ' + CC.time(b.overclock) + ' banked.', 'good'); } },
+    { id: 'warp', icon: '⏩', name: 'Time warp', price: 400,
+      desc: () => 'Runs two hours of your plant at once, with auto-sell and auto-buy, as if you were back from a break. Any overclock time runs down with it. Three a day.',
+      status: () => (usedToday('warp') < 3 ? 3 - usedToday('warp') + ' left today' : ''),
+      block: () => plantReady() || (usedToday('warp') >= 3 ? 'Three time warps a day. Come back tomorrow.' : ''),
+      apply: () => {
+        const s = G.state(), res = G.catchUp(7200);
+        if (!res) return false;
+        s.stats.playTime = Math.max(0, s.stats.playTime - res.sec); // skipped time is not play time
+        countToday('warp');
+        U.toast('⏩ Time warp: two hours of the plant earned ' + CC.money(Math.max(0, res.money)) + '.', 'good');
+        return true;
+      } },
+  ];
+  function buyCoin(id) {
+    const it = COIN_ITEMS.find((x) => x.id === id);
+    if (!it || !globalThis.Coins) return;
+    const why = it.block();
+    if (why) { U.toast(why, 'bad'); return; }
+    if (!Coins.can(it.price)) { U.toast(`You need ${Coins.format(it.price)} coins. Earn them by learning in Scibook.`, 'bad'); return; }
+    // The wallet takes the coins first and gives them back if this returns false or throws.
+    const ok = Coins.purchase(it.price, it.name, () => (it.block() ? false : it.apply() !== false));
+    if (ok) { G.dirty(); G.save(); }
+  }
+  function renderCoins() {
+    if (!globalThis.Coins) return '<section class="panel center"><h3 style="justify-content:center">🪙 Coin shop</h3><p class="note">The shared coin wallet did not load, so nothing can be bought here.</p></section>';
+    coinBal = Coins.balance();
+    const cards = COIN_ITEMS.map((it) => {
+      const why = it.block();
+      return `<button class="upgbtn" data-act="coinBuy" data-id="${it.id}" data-coins="${it.price}" ${why || coinBal < it.price ? 'disabled' : ''}>
+        <span class="u-ic">${it.icon}</span><b>${esc(it.name)}</b><span class="u-desc">${esc(it.desc())}</span>
+        <span class="u-lv" data-live="cst:${it.id}">${esc(it.status ? it.status() : '')}</span><span class="u-next c-bad" data-live="cwhy:${it.id}">${esc(why)}</span>
+        <span class="u-cost">${Coins.icon(14)} ${Coins.format(it.price)} coins</span></button>`;
+    }).join('');
+    return `<section class="panel"><h3>🪙 Coin shop <span class="spacer"></span><small>You have ${Coins.icon(14)} <b class="c-money" data-live="coins">${Coins.format(coinBal)}</b> coins</small></h3>
+      <div class="note center" style="margin-bottom:14px">Coins are earned by learning in <a href="${esc(Coins.links.earn)}" target="_blank" rel="noopener">Scibook</a> and shared with Meridian, Cytos and Firmament. They never buy Research Points, research or courses, which still come only from learning here.</div>
+      <div class="upggrid">${cards}</div></section>`;
   }
 
   // ───────────────────────── PLANT ─────────────────────────
